@@ -1420,11 +1420,11 @@ mod tests {
         // About 20 probes in a second (10 held at the start, 10 more over it): 4 or 5 rounds.
         let n = *rounds.lock().unwrap();
         assert!((3..=7).contains(&n), "{n} rounds");
-        assert!(
-            budget.skipped_recently() >= 10,
-            "{}",
-            budget.skipped_recently()
-        );
+        // Most ticks find the share empty: about 16 of the 20 in a second. A slow machine wakes the
+        // planner less often and skips fewer (9 on the macOS runner of GitHub Actions in December
+        // 2026), but it never sends more: the share fills with the time that passed, not per tick.
+        let skipped = budget.skipped_recently();
+        assert!(skipped >= 5, "{skipped}");
         let ttls = seen.lock().unwrap().max_ttls.clone();
         assert_eq!(ttls[0], 8);
         assert!(ttls[1..].iter().all(|&t| t == PATH), "{ttls:?}");
