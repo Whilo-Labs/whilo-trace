@@ -2768,6 +2768,12 @@ mod tests {
         wait_for(20, "history did not load", || {
             datas.iter().all(|d| lock(d).hist.len() >= 240)
         });
+        let rounds_in = |from: i64, to: i64| {
+            (0..240)
+                .map(|k| now - 600_000 + k * 2500)
+                .filter(|ts| (from..to).contains(ts))
+                .count() as u32
+        };
 
         let mut r = req("10m", None);
         r.trace = Some("t1".into());
@@ -2786,11 +2792,9 @@ mod tests {
         assert!(a.paused);
         assert_eq!(a.series.len(), 120);
         assert_eq!(a.status, "loss");
-        assert!(
-            a.stats.sent >= 238 && a.stats.sent <= 240,
-            "{}",
-            a.stats.sent
-        );
+        // Every round in the window. It ends at the snapshot, so its oldest rounds leave it while the
+        // history loads: 238 or 239 when that is quick, fewer on a slow machine.
+        assert_eq!(a.stats.sent, rounds_in(snap.from_ms, snap.to_ms));
         assert!(!a.loss.is_empty() && a.partial.is_empty());
         // Probes per bucket: every round of the window, the 10 lost ones without an answer.
         assert_eq!((a.sent_n.len(), a.lost_n.len()), (120, 120));
@@ -2852,12 +2856,6 @@ mod tests {
             r.range = Some(range);
             r.trace = Some("t1".into());
             core.snapshot(&r).unwrap()
-        };
-        let rounds_in = |from: i64, to: i64| {
-            (0..240)
-                .map(|k| now - 600_000 + k * 2500)
-                .filter(|ts| (from..to).contains(ts))
-                .count() as u32
         };
         let f0 = snap.from_ms;
         for range in [[f0 + 60_000, f0 + 70_000], [f0 + 70_000, f0 + 60_000]] {
