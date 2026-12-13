@@ -76,7 +76,7 @@ Each release has `SHA256SUMS.txt` with the checksums of its files. The portable 
 The app downloads include the places database of the [route map](#route-map) (DB-IP Lite, about 130 MB unpacked), so they are larger than before: about 47 MB for the Windows installer, 74 to 77 MB for the portable zip, the deb and the dmg, and 143 MB for the AppImage. The command line downloads do not include it.
 
 > [!NOTE]
-> The files are not signed yet. On **Windows**, SmartScreen may say "Windows protected your PC": choose "More info", then "Run anyway". On **macOS**, the app is not notarized yet: open it once, then choose **Open Anyway** in System Settings, Privacy & Security (on macOS 14 and earlier, right-click the app and choose Open). On **Linux**, probes need unprivileged ICMP sockets: if the app says probes are unavailable, run `sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"`.
+> The files are not signed yet (see [Code signing policy](#code-signing-policy)). On **Windows**, SmartScreen may say "Windows protected your PC": choose "More info", then "Run anyway". On **macOS**, the app is not notarized yet: open it once, then choose **Open Anyway** in System Settings, Privacy & Security (on macOS 14 and earlier, right-click the app and choose Open). Or, once the app is in Applications, run `xattr -dr com.apple.quarantine "/Applications/Whilo Trace.app"` in Terminal; for the command line tool, `xattr -d com.apple.quarantine whilo-trace-cli` in its folder. On **Linux**, probes need unprivileged ICMP sockets: if the app says probes are unavailable, run `sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"`.
 
 ## Platforms
 
@@ -110,7 +110,7 @@ The map reaches down to the bottom of the window while the page is scrolled to t
 
 - **Places, offline.** Router places and networks come from DB-IP's free IP to City Lite and IP to ASN Lite databases. They come with the app (the installers, the portable zip, the Linux and macOS packages), and a lookup reads only database files on your computer. Special-purpose addresses are never looked up: private, carrier-grade NAT, loopback and link-local ones are your own network and are drawn at home, the other special ranges get no place.
 - **Speed-of-light check.** Home is the first hop placed in a city other than the destination, or a point you pick yourself (right-click the map, **Home here**). For every hop placed in a city, the distance from home gives the fastest possible round trip: for light in fibre (two thirds of its speed in vacuum) and in vacuum. The hop's fastest answer in the window is compared with both. Faster than light in fibre is **doubtful**, faster than light in vacuum is **impossible**, with 1 ms of tolerance.
-- **New databases.** DB-IP publishes new Lite files every month. When a trace screen first shows the map, the app checks whether a newer month is out: at most one check a day, a failed one included (it is tried again the next day), and only while the database in use is older than the current month or there is none that opens. It asks before downloading anything. The check can be turned off in the settings, **Places database**. On the simulated network the places are made up, and nothing is checked or downloaded.
+- **New databases.** DB-IP publishes new Lite files every month. If you agree to the check (the app asks once; the setting is **Places database**), when a trace screen first shows the map, the app checks whether a newer month is out: at most one check a day, a failed one included (it is tried again the next day), and only while the database in use is older than the current month or there is none that opens. It asks again before downloading anything. On the simulated network the places are made up, and nothing is checked or downloaded.
 - **Accuracy.** The Lite databases are less accurate than DB-IP's paid ones (DB-IP's own accuracy index: 77 for City Lite, 96 for its commercial database), and router locations are often wrong. The check catches only gross errors, a place too far away for the measured round trip: a place that passes is possible, not confirmed.
 
 ## Build from source
@@ -249,7 +249,7 @@ In one SQLite file shared by the app and the command line: `%LOCALAPPDATA%\Whilo
 
 <br>
 
-Only if you agree. The status bar asks once; with yes, the app asks GitHub for the latest release once a day and shows "Version X is out" with a link to the release page. Nothing is downloaded or installed by itself. You can change the answer in the settings.
+Only if you agree. The status bar asks once, in the same question as the check for a new places database of the route map; with yes, the app asks GitHub for the latest release once a day and shows "Version X is out" with a link to the release page. Nothing is downloaded or installed by itself. You can change the answer in the settings.
 </details>
 
 <details>
@@ -265,7 +265,7 @@ The one that comes with the app is in the `geo` folder among the program's files
 
 <br>
 
-No. Places are looked up in the database files on your computer: the map sends no address of a target or a hop anywhere. (Hop names are another matter: as before the map, they come from reverse DNS, which asks your DNS server about each hop address.) The map asks the network for one thing only, the database file on download.db-ip.com: when a trace screen first shows the map, whether a newer month is out (it asks for the size of that month's file, at most once a day, a failed check included), and the download itself, only after you agree. The check can be turned off in the settings, **Places database**, and the simulated network never makes it.
+No. Places are looked up in the database files on your computer: the map sends no address of a target or a hop anywhere. (Hop names are another matter: as before the map, they come from reverse DNS, which asks your DNS server about each hop address.) The map asks the network for one thing only, the database file on download.db-ip.com, and only if you agreed to the check: when a trace screen first shows the map, whether a newer month is out (it asks for the size of that month's file, at most once a day, a failed check included), and the download itself, only after you agree again. The setting is **Places database**, and the simulated network never makes the check.
 </details>
 
 ## Docs
@@ -276,6 +276,32 @@ No. Places are looked up in the database files on your computer: the map sends n
 ## Similar tools
 
 mtr, WinMTR, Trippy, NextTrace and the commercial PingPlotter. Whilo Trace is written from scratch and shares no code with them.
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+Windows files will be signed from the first release after the SignPath Foundation accepts the project; until then they are not signed. Signed files name SignPath Foundation as the publisher.
+
+- Committers and reviewers: [Firat Baghirli](https://github.com/tensX)
+- Approvers: [Firat Baghirli](https://github.com/tensX)
+
+Only files that GitHub Actions builds from the source code in this repository are signed, and each release is approved by hand before it is signed.
+
+Privacy policy: see [Privacy](#privacy).
+
+## Privacy
+
+This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
+
+Whilo Trace has no account, no telemetry and no analytics, and sends nothing to its authors. Targets, history and settings stay on your computer. The app goes to the network only for these:
+
+- **Probes:** ICMP echo requests to the targets you add; the routers on the way answer them.
+- **Names:** DNS lookups of the targets you type as names and reverse lookups of hop addresses, through the DNS server of your system.
+- **New versions**, only after you said yes: one request a day to the GitHub API for the latest release ([GitHub's privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement)). Nothing is downloaded by itself.
+- **Places database** of the route map, only after you said yes: when the map is shown and the database in use is older than the current month, at most one request a day to download.db-ip.com for the size of the newest free database ([DB-IP's privacy policy](https://db-ip.com/privacy.php)). A new database is downloaded only after you agree again.
+
+The app asks about the last two once, with one question, and each of them can be turned on or off later in the settings. The requests to GitHub and DB-IP carry no addresses of your targets or hops. Like any request, they show the server your IP address, and they name the app and its version. The command line sends only probes and DNS lookups.
 
 ## License
 
