@@ -68,6 +68,8 @@ pub struct Snapshot {
     pub history_bytes: u64,
     /// A newer version of Whilo Trace that is out ("0.5.0"); null when none is known.
     pub update: Option<String>,
+    /// The version of this program ("0.4.1"), for the About block of the settings.
+    pub version: &'static str,
     pub recent: Vec<String>,
     /// The database of places for the map.
     pub geo: GeoStatus,
@@ -291,9 +293,10 @@ pub struct Settings {
     /// Window the main screen opens with.
     pub window: String,
     /// Look for a newer database of places when the map opens: at most one request a day,
-    /// answered or not (`geo_check`).
-    #[serde(default = "yes")]
-    pub geo_check: bool,
+    /// answered or not (`geo_check`); null: the user has not been asked yet, and nothing goes
+    /// out until the answer is yes.
+    #[serde(default)]
+    pub geo_check: Option<bool>,
     /// Home put on the map by hand; null: the first router placed in a city.
     #[serde(default)]
     pub home: Option<HomeSetting>,
@@ -340,7 +343,7 @@ impl Default for Settings {
             theme: "system".into(),
             lang: "ru".into(),
             window: "10m".into(),
-            geo_check: true,
+            geo_check: None,
             home: None,
             probe_cap: default_probe_cap(),
             keep_days: default_keep_days(),

@@ -97,6 +97,10 @@ body.scr-trace { background: var(--bg); }
 .wts-item.scr-cap { color: var(--partial-text); }
 .wts-link { background: none; border: 0; padding: 0 2px; font: inherit; color: var(--accent); cursor: pointer; }
 .wts-link:hover { text-decoration: underline; }
+/* The question about new versions and the places database: in a narrow window the text is cut, the answers stay */
+.wts-item.scr-upd { flex: 0 1 auto; min-width: 0; }
+.scr-upd-q { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.scr-upd .wts-link { flex: none; }
 .wts-item.scr-note { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--title); }
 
 /* ---------- dialog over the screen ---------- */

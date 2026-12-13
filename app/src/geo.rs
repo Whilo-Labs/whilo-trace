@@ -313,7 +313,8 @@ impl GeoState {
         }
     }
 
-    /// `geo_check` at `now`, on the local day `today` ("2026-10-28"); `enabled` is the setting.
+    /// `geo_check` at `now`, on the local day `today` ("2026-10-28"); `enabled`: the user said yes
+    /// to the check (`settings.geo_check`).
     /// No request on the simulated network, with the check turned off, after an offer or a
     /// check the same day, or while the databases in use are of the current month; otherwise
     /// one check (`Remote::check`: a HEAD, plus a 1-byte GET when the server does not take
@@ -643,7 +644,7 @@ pub fn apply_settings(
     changed: &mut Vec<(&'static str, String)>,
 ) {
     if let Some(v) = p.geo_check {
-        s.geo_check = v;
+        s.geo_check = Some(v);
         changed.push(("geoCheck", v.to_string()));
     }
     match p.home {
@@ -870,12 +871,12 @@ pub fn save_image_in(req: &SaveImageReq, docs: Option<PathBuf>) -> Result<SaveIm
     Err(io(format!("{MAX_COPIES} pictures named {stem} already")))
 }
 
-/// Is a newer database of places out? The interface asks when the map opens; at most one
-/// request a day goes out, answered or not.
+/// Is a newer database of places out? The interface asks when the map opens. Nothing goes out
+/// before the user said yes to the check; then at most one request a day, answered or not.
 #[tauri::command]
 pub async fn geo_check(core: State<'_, Arc<Core>>) -> Result<GeoCheckRes, String> {
     let geo = core.geo.clone();
-    let enabled = lock(&core.settings).geo_check;
+    let enabled = lock(&core.settings).geo_check == Some(true);
     // Up to 20 s on the network: not on a worker of the async runtime.
     tauri::async_runtime::spawn_blocking(move || {
         geo.check(enabled, SystemTime::now(), &local_today())
@@ -1660,7 +1661,7 @@ mod tests {
             changed
         };
         let mut s = Settings::default();
-        assert!(s.geo_check && s.home.is_none());
+        assert!(s.geo_check.is_none() && s.home.is_none());
         let baku = r#"{"home":{"lat":40.4093,"lon":49.8671},"geoCheck":false}"#;
         assert_eq!(
             apply(&mut s, baku),
@@ -1674,7 +1675,7 @@ mod tests {
             lon: 49.9,
         });
         assert_eq!(s.home, rounded);
-        assert!(!s.geo_check);
+        assert_eq!(s.geo_check, Some(false));
         // Off the globe: ignored.
         for bad in [
             r#"{"lat":90.5,"lon":0}"#,

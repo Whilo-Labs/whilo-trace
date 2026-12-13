@@ -118,10 +118,11 @@
   // Leaving the page in full screen (a reload, a key that goes back): the window does not stay full screen without
   // the card that can end it.
   window.addEventListener('pagehide', function () { if (view && view.st.full) fullScreen(false); });
-  // A newer places database: asked once per page load when the map is first shown (the core sends at most one request
-  // a day, answered or not, and says why it did not ask); only an offer opens the dialog.
+  // A newer places database: asked once per page load when the map is first shown, and only after the user said yes
+  // to the check (settings.geoCheck; the core sends at most one request a day, answered or not, and says why it did
+  // not ask); only an offer opens the dialog.
   function checkGeo() {
-    if (geoAsked || !window.MAPD || (WT.settings && WT.settings.geoCheck === false)) return;
+    if (geoAsked || !window.MAPD || !(WT.settings && WT.settings.geoCheck === true)) return;
     geoAsked = true;
     API.call('geo_check').then(function (res) {
       if (res && res.reason === 'offer' && res.offer) offerGeo({ offer: res.offer, missing: !!(WT.geo && (WT.geo.state === 'missing' || WT.geo.state === 'unreadable')) });

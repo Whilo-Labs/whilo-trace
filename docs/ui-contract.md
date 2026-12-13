@@ -24,6 +24,7 @@ system's own message, in the system's language.
 | `no_such_target` | commands with a row id, `export_report` | the target or the row is gone |
 | `no_such_hop` | `pin_hop`, `unpin_hop` | the TTL did not answer lately, or the pinned hop is gone |
 | `not_implemented` | none now | kept for a command a build does not have |
+| `invalid_page` | `open_page` | not one of the pages the About block links to |
 | `db: <detail>` | any command, `Row.error` | the history database could not be read or written |
 | `io: <detail>` | `export_report`, `open_folder`, `save_image`, `geo_remove`, `Row.error`, `Snapshot.geo.download.error` | files and folders; anything else the core cannot sort |
 | `geo_busy` | `geo_download`, `geo_remove` | a download of the places database is running already |
@@ -52,6 +53,7 @@ system's own message, in the system's language.
 | `clear_history` | `{}` | `null`; deletes every round of every target from disk and memory (targets, pinned hops and settings stay), then shrinks the file |
 | `compare_periods` | `{ req: { target, before: [fromMs, toMs], after: [fromMs, toMs] } }` | `CompareRes` (below); `target` is a target row id, periods are half-open and end no later than now |
 | `open_releases` | `{}` | `null`; opens the page of the latest release in the browser |
+| `open_page` | `{ page }` | `null`; opens a page of the project in the browser, for the About block of the settings: `repo` (the repository), `license` (its License section), `signing` (its Code signing policy); any other `page` is `invalid_page` |
 | `recent_inputs` | `{}` | `string[]`, last hosts typed, newest first, at most 10 |
 | `export_report` | `{ req: ReportReq }` | `{ dir, files }` |
 | `pick_folder` | `{}` | `string` or `null` (folder dialog) |
@@ -105,9 +107,9 @@ resumes it, then at its saved interval.
   "history": { "fromMs": 1793016000000, "toMs": 1793102400000, "slots": 200, "loss": [8, 9, 31] },
   "loss": [],
   "settings": { "warnMs": 100, "badMs": 200, "theme": "system", "lang": "ru", "window": "10m",
-                "geoCheck": true, "home": null },
+                "geoCheck": null, "home": null },
   "probesAvailable": ["icmp"], "ratePps": 18, "rateCap": 50, "roundsSkipped": 0, "historyBytes": 37748736,
-  "update": null,
+  "update": null, "version": "0.4.1",
   "recent": ["1.1.1.1", "8.8.8.8"],
   "geo": { "state": "ok", "month": "2026-10", "source": "bundled",
            "download": { "state": "running", "month": "2026-11", "received": 1234, "total": 65000000,
@@ -133,6 +135,7 @@ resumes it, then at its saved interval.
 - `historyBytes`: size of the history on disk (the database file and its write-ahead log).
 - `update`: a newer version that is out (`"0.5.0"`), from the daily check the user agreed to
   (`settings.updateCheck`); `null` when none is known.
+- `version`: the version of this program (`"0.4.1"`), for the About block of the settings.
 - `geo`: the places database of the route map (DB-IP City Lite and ASN Lite), in every snapshot.
   - `state`: `ok`; `missing` (there is none: the program came without one, or it was deleted);
     `unreadable` (the files are there but do not open; found out when they are first opened, for a trace
@@ -287,17 +290,18 @@ resumes it, then at its saved interval.
 ## Settings
 
 `{ warnMs: 100, badMs: 200, theme: "system" | "light" | "dark", lang: "ru" | "en", window: "10m",
-geoCheck: true, home: null | { lat, lon }, probeCap: 50, keepDays: 30, closeToTray: true, autostart: false,
+geoCheck: null, home: null | { lat, lon }, probeCap: 50, keepDays: 30, closeToTray: true, autostart: false,
 alerts: true, alertLossPct: 10, updateCheck: null }`.
 `closeToTray`: closing the window leaves the app in the notification area, probing; `false` quits.
 `autostart`: the app starts in the notification area when the user signs in; it reflects the system's own
 entry and is not saved in the history file. `alerts`: notifications when a target stops answering for a
 minute or the loss to it over 2 minutes reaches `alertLossPct` (5, 10 or 20). `updateCheck`: look for a
-newer version once a day (`Snapshot.update`); `null` means the user has not been asked yet, and the
-status bar asks.
+newer version once a day (`Snapshot.update`); `null` means the user has not been asked yet. While
+`updateCheck` or `geoCheck` is `null`, the status bar of the main screen asks one question about those of the
+two that are `null`, and its yes or no goes to each of them; the settings change either one later.
 Thresholds paint the latency background; language and theme apply to the whole window. `window` is the
 window both screens open with: the main screen and the trace screen save it with `set_settings`.
-`probeCap`: probes a second for all targets together: 25, 50, 100 or 200. `keepDays`: days of history kept on disk: 7, 30, 90 or 365, `0` keeps everything; older rounds are deleted in the background. `geoCheck`: look for a newer places database when the map opens (`geo_check`). `home`: a home put on the
+`probeCap`: probes a second for all targets together: 25, 50, 100 or 200. `keepDays`: days of history kept on disk: 7, 30, 90 or 365, `0` keeps everything; older rounds are deleted in the background. `geoCheck`: look for a newer places database when the map opens (`geo_check`); `null` means the user has not been asked yet, and nothing is checked until the answer is yes. `home`: a home put on the
 map by hand, in degrees rounded to 0.1°; `null` uses the automatic one (`Trace.home`). In `set_settings`
 a missing `home` key leaves it as it is, `"home": null` clears it, and a point off the globe
 (|lat| > 90 or |lon| > 180) is ignored like any value that does not fit.
@@ -360,7 +364,7 @@ The core goes through these in order and stops at the first that holds:
 | `reason` | When | Request |
 |---|---|---|
 | `simulated` | the simulated network | never |
-| `disabled` | `settings.geoCheck` is off | none |
+| `disabled` | `settings.geoCheck` is not `true`: off, or not asked yet | none |
 | `asked` | an update was offered today already | none |
 | `cached` | the server was asked today already, answered or not | none |
 | `current` | the database in use is of the current month (UTC), or later | none |

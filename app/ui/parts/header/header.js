@@ -233,6 +233,7 @@
     h += loadBlock();
     h += historyBlock();
     h += geoBlock();
+    h += aboutBlock();
     return h + '</div>';
   }
 
@@ -345,9 +346,9 @@
     return { ru: 'Сейчас: ' + t.ru, en: 'In use: ' + t.en };
   }
   function geoBlock() {
-    var on = settings().geoCheck !== false, line = geoLine(), dl = !!(WT.geo && WT.geo.source === 'downloaded');
+    var on = settings().geoCheck === true, line = geoLine(), dl = !!(WT.geo && WT.geo.source === 'downloaded');
     return '<div class="wth-set" data-geo-set><div class="wth-set-label">' + T('База мест', 'Places database') + '</div>' +
-      '<p class="wth-hint">' + T('Проверять новую базу мест', 'Check for a new places database') + '</p>' +
+      '<p class="wth-hint">' + T('Проверять новую базу мест (не чаще раза в день запрос к db-ip.com)', 'Check for a new places database (a request to db-ip.com at most once a day)') + '</p>' +
       '<div class="seg" role="group"' + A('aria-label', 'Проверять новую базу мест', 'Check for a new places database') + '>' +
       '<button type="button" data-geo-check="on" aria-pressed="' + on + '">' + T('Вкл', 'On') + '</button>' +
       '<button type="button" data-geo-check="off" aria-pressed="' + !on + '">' + T('Выкл', 'Off') + '</button></div>' +
@@ -356,10 +357,25 @@
       '<p class="wth-hint wth-credit">' + T('IP Geolocation by DB-IP (db-ip.com), CC BY 4.0; суша: Natural Earth', 'IP Geolocation by DB-IP (db-ip.com), CC BY 4.0; land: Natural Earth') + '</p></div>';
   }
   function syncGeo(p) {
-    markPressed('data-geo-check', settings().geoCheck === false ? 'off' : 'on');
+    markPressed('data-geo-check', settings().geoCheck === true ? 'on' : 'off');
     var line = geoLine(), el = $('[data-geo-line]', p), rm = $('[data-geo-remove]', p), dl = !!(WT.geo && WT.geo.source === 'downloaded');
     if (el && el.textContent !== L(line.ru, line.en)) { el.textContent = L(line.ru, line.en); el.setAttribute('data-en', line.en); }
     if (rm && rm.hidden === dl) rm.hidden = !dl;
+  }
+  // ---------- About: the version (WT.version), the maker, the license and the pages of the project (open_page) ----------
+  function aboutName() { return 'Whilo Trace' + (WT.version ? ' ' + WT.version : ''); }
+  function aboutBlock() {
+    var page = function (p, ru, en) { return '<button type="button" class="wth-link" data-page="' + p + '">' + T(ru, en) + '</button>'; };
+    return '<div class="wth-set" data-about><div class="wth-set-label">' + T('О программе', 'About') + '</div>' +
+      '<p class="wth-hint wth-about-name" data-about-name>' + esc(aboutName()) + '</p>' +
+      '<p class="wth-hint">' + T('Whilo Labs. Открытый код, лицензия MIT или Apache-2.0', 'Whilo Labs. Open source, MIT or Apache-2.0 license') + '</p>' +
+      '<div class="wth-links">' + page('repo', 'GitHub', 'GitHub') + page('license', 'Лицензия', 'License') +
+      page('signing', 'Подпись кода', 'Code signing policy') + '</div></div>';
+  }
+  // The panel can be drawn before the first snapshot brings the version.
+  function syncAbout(p) {
+    var el = $('[data-about-name]', p);
+    if (el && el.textContent !== aboutName()) el.textContent = aboutName();
   }
   // «Удалить скачанную»: back to the database that comes with the program; the next snapshot shows it.
   function removeGeo(b) {
@@ -732,6 +748,7 @@
     syncBackground();
     syncLoad(p);
     syncGeo(p);
+    syncAbout(p);
   }
   function update() {
     if (!$('.wth') && !panel()) return;
@@ -767,7 +784,7 @@
     else if ((b = t.closest('[data-geo-check]'))) {
       var on = b.dataset.geoCheck === 'on';
       markPressed('data-geo-check', on ? 'on' : 'off');
-      if (on !== (settings().geoCheck !== false)) saveSettings({ geoCheck: on });
+      if (settings().geoCheck !== on) saveSettings({ geoCheck: on });
     } else if ((b = t.closest('[data-geo-remove]'))) { if (!b.disabled) removeGeo(b); }
     else if ((b = t.closest('[data-tray-set]'))) {
       var tray = b.dataset.traySet === 'on';
@@ -784,7 +801,7 @@
     } else if ((b = t.closest('[data-update-set]'))) {
       var up = b.dataset.updateSet === 'on';
       markPressed('data-update-set', up ? 'on' : 'off');
-      if (up !== (settings().updateCheck === true)) saveOrRevert({ updateCheck: up });
+      if (settings().updateCheck !== up) saveOrRevert({ updateCheck: up });
     } else if ((b = t.closest('[data-loss-alert]'))) {
       var lp = +b.dataset.lossAlert;
       markPressed('data-loss-alert', String(lp));
@@ -799,6 +816,7 @@
       markPressed('data-keep-set', String(keep));
       if (keep !== settings().keepDays) saveSettings({ keepDays: keep });
     } else if ((b = t.closest('[data-history-clear]'))) clearHistory(b);
+    else if ((b = t.closest('[data-page]'))) call('open_page', { page: b.dataset.page }).then(null, function (err) { console.error('open_page failed', err); });
     else if ((b = t.closest('.wth-add-btn'))) add().then(null, noop); // the error is under the field
   }
 

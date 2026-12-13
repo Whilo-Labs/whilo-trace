@@ -4,7 +4,8 @@
 // ?mock=live (a round event every 2.5 s, data shifts as if time goes on), ?mock=strict (no trace on the main
 // screen, exactly like the app), ?mock=down (the core does not answer: every command fails with
 // core_unavailable until MOCK.down = false is set in the console).
-// Places database of the route map: ?mock=geo-new (a newer month is out, the check offers it), geo-none (no
+// Places database of the route map (the check needs a yes first, settings.geoCheck): ?mock=geo-new (a newer
+// month is out, the check offers it), geo-none (no
 // database: no places, the map shows its empty state), geo-broken (the database does not read). With ?mock=live
 // every fifth round of the google row is lost from hop 7 on, so the map's packet shows a lost round now and then.
 // The upwork row has a long route (Baku to London, then New York and Ashburn): the map opens on its main part.
@@ -160,7 +161,7 @@
   }
   rows.forEach(function (r) { if (!r.hopOf) r.path = pathOf(r.probe, traceOf(r.host)); });
 
-  var settings = { warnMs: 100, badMs: 200, theme: 'system', lang: 'ru', window: '10m', geoCheck: true, home: null, probeCap: 50, keepDays: 30,
+  var settings = { warnMs: 100, badMs: 200, theme: 'system', lang: 'ru', window: '10m', geoCheck: null, home: null, probeCap: 50, keepDays: 30,
     closeToTray: true, autostart: false, alerts: true, alertLossPct: 10, updateCheck: null };
   try { Object.assign(settings, JSON.parse(sessionStorage.getItem('wt-mock-settings') || '{}')); } catch (e) { /* no storage */ }
   var recent = ['1.1.1.1', '8.8.8.8', 'store.steampowered.com', 'www.upwork.com'];
@@ -378,7 +379,7 @@
       history: { fromMs: to - 86400000 * ([7, 30].indexOf(req.historyDays) >= 0 ? req.historyDays : 1), toMs: to, slots: 200, loss: HISTORY.slice() },
       loss: LOSS.slice(), ticks: TICKS, settings: copy(settings), probesAvailable: ['icmp'],
       ratePps: rows.filter(function (r) { return !r.paused; }).length ? 18 : 0, rateCap: settings.probeCap, roundsSkipped: 0,
-      historyBytes: 37748736, update: null, recent: recent.slice(),
+      historyBytes: 37748736, update: null, version: '0.4.1', recent: recent.slice(),
       geo: geoState(),
     };
     // The mockup labels are for 16:00; once time moves (?mock=live) or the past is shown, WT.ticksAt(toMs) makes them.
@@ -453,6 +454,7 @@
     recent_inputs: function () { return recent.slice(); },
     clear_history: function () { return null; },
     open_releases: function () { return null; },
+    open_page: function () { return null; },
     compare_periods: function () {
       return {
         before: { rounds: 1440, lossPct: 8.2, avgMs: 52.4 }, after: { rounds: 1438, lossPct: 0.3, avgMs: 41.1 },
@@ -485,7 +487,7 @@
     // has the month of its clock out, and an offer is made once per page load (the core: the day of the last offer and
     // of the last request, answered or not, are kept, so at most one request goes out a day).
     geo_check: function () {
-      if (settings.geoCheck === false) return { offer: null, reason: 'disabled' };
+      if (settings.geoCheck !== true) return { offer: null, reason: 'disabled' };
       if (GEO.asked) return { offer: null, reason: 'asked' };
       if (geoUsable() && GEO.month >= GEO_NOW) return { offer: null, reason: 'current' };
       GEO.asked = true;

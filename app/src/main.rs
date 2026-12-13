@@ -1103,6 +1103,7 @@ impl Core {
             rounds_skipped: self.budget.skipped_recently(),
             history_bytes: whilo_trace_store::history_bytes(&self.db_path),
             update: lock(&self.newer).clone(),
+            version: env!("CARGO_PKG_VERSION"),
             recent: lock(&self.recent).clone(),
             geo,
         })
@@ -2049,9 +2050,8 @@ fn compare_periods(
     core.compare_periods(&req)
 }
 
-/// Opens the page of the latest release in the browser.
-#[tauri::command]
-fn open_releases() -> Result<(), String> {
+/// Opens an address in the browser of the system.
+fn open_url(url: &str) -> Result<(), String> {
     #[cfg(windows)]
     let cmd = "explorer";
     #[cfg(target_os = "macos")]
@@ -2059,10 +2059,33 @@ fn open_releases() -> Result<(), String> {
     #[cfg(all(unix, not(target_os = "macos")))]
     let cmd = "xdg-open";
     std::process::Command::new(cmd)
-        .arg(newver::RELEASES_PAGE)
+        .arg(url)
         .spawn()
         .map(|_| ())
         .map_err(io)
+}
+
+/// Opens the page of the latest release in the browser.
+#[tauri::command]
+fn open_releases() -> Result<(), String> {
+    open_url(newver::RELEASES_PAGE)
+}
+
+/// Pages of the project that the About block of the settings links to. The interface names one,
+/// so no other address can be opened from it.
+fn page_url(page: &str) -> Option<&'static str> {
+    Some(match page {
+        "repo" => "https://github.com/Whilo-Labs/whilo-trace",
+        "license" => "https://github.com/Whilo-Labs/whilo-trace#license",
+        "signing" => "https://github.com/Whilo-Labs/whilo-trace#code-signing-policy",
+        _ => return None,
+    })
+}
+
+/// Opens a page of the project in the browser: "repo", "license" or "signing".
+#[tauri::command]
+fn open_page(page: String) -> Result<(), String> {
+    open_url(page_url(&page).ok_or("invalid_page")?)
 }
 
 /// How often the alerts look at the rounds.
@@ -2326,6 +2349,7 @@ fn main() {
             clear_history,
             show_window,
             open_releases,
+            open_page,
             compare_periods,
             geo::geo_check,
             geo::geo_download,
@@ -2340,6 +2364,16 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn about_opens_only_its_own_pages() {
+        for page in ["repo", "license", "signing"] {
+            let url = page_url(page).unwrap();
+            assert!(url.starts_with("https://github.com/Whilo-Labs/whilo-trace"));
+        }
+        assert_eq!(page_url("https://example.com"), None);
+        assert_eq!(open_page("file:///C:/".into()), Err("invalid_page".into()));
+    }
 
     #[test]
     fn decodes_base64() {
@@ -2622,6 +2656,7 @@ mod tests {
         r.trace = Some("t1".into());
         r.range = Some([out_from + 10_000, now]);
         let snap = core.snapshot(&r).unwrap();
+        assert_eq!(snap.version, env!("CARGO_PKG_VERSION"));
         let row = &snap.targets[0];
         let whole = row.path.as_ref().unwrap();
         let period = row.range_path.as_ref().unwrap();
@@ -3663,9 +3698,9 @@ mod tests {
         )
         .unwrap();
         let s = lock(&core.settings).clone();
-        assert!(s.geo_check && s.home.is_none());
+        assert!(s.geo_check.is_none() && s.home.is_none());
         let json = serde_json::to_value(&s).unwrap();
-        assert_eq!(json["geoCheck"], true);
+        assert!(json.get("geoCheck").is_some_and(|v| v.is_null()));
         assert!(json.get("home").is_some_and(|h| h.is_null()));
 
         let s = core
@@ -3677,15 +3712,15 @@ mod tests {
             lat: 40.4,
             lon: 49.9,
         });
-        assert_eq!((s.geo_check, s.home), (false, rounded));
+        assert_eq!((s.geo_check, s.home), (Some(false), rounded));
         let saved = || load_settings(&Store::open(&db_path).unwrap().settings().unwrap());
-        assert_eq!((saved().geo_check, saved().home), (false, rounded));
+        assert_eq!((saved().geo_check, saved().home), (Some(false), rounded));
         // A patch without the key leaves the home as it is; null clears it, on disk too.
         core.change_settings(&patch(r#"{"lang":"en"}"#)).unwrap();
         assert_eq!(saved().home, rounded);
         core.change_settings(&patch(r#"{"home":null}"#)).unwrap();
         assert_eq!(saved().home, None);
-        assert!(!saved().geo_check);
+        assert_eq!(saved().geo_check, Some(false));
         let back: Vec<(String, String)> = Store::open(&db_path).unwrap().settings().unwrap();
         assert!(back.contains(&("home".into(), "null".into())), "{back:?}");
         // Saved values that do not fit are left at their defaults.
@@ -3693,9 +3728,15 @@ mod tests {
             ("geoCheck".into(), "\"no\"".into()),
             ("home".into(), r#"{"lat":"x"}"#.into()),
         ]);
-        assert!(s.geo_check && s.home.is_none());
+        assert!(s.geo_check.is_none() && s.home.is_none());
         let s = load_settings(&[("home".into(), r#"{"lat":95,"lon":0}"#.into())]);
         assert!(s.home.is_none());
+        // The check of the places database waits for an answer: nothing saved means not asked
+        // yet. A saved value stays: up to 0.4.0 the check was on by default and only a change of
+        // it was saved, so a saved true or false is the user's own choice.
+        assert_eq!(load_settings(&[]).geo_check, None);
+        let answer = |v: &str| load_settings(&[("geoCheck".into(), v.into())]).geo_check;
+        assert_eq!((answer("true"), answer("false")), (Some(true), Some(false)));
         drop(core);
     }
 

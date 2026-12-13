@@ -241,15 +241,18 @@
   scrollEl.addEventListener('scroll', fixAxis, { passive: true });
   window.addEventListener('resize', fixAxis);
   if (window.ResizeObserver) { var ro = new ResizeObserver(function () { fixAxis(); }); [scrollEl, sumEl, stackEl].forEach(function (el) { ro.observe(el); }); }
-  // The new-version line of the status bar: the answer to the question, or the release page.
+  // The new-version line of the status bar: the release page, or the answer to the question. The answer goes to
+  // each check the question asked about, the ones not answered yet (see updHtml).
   app.addEventListener('click', function (e) {
     var b = e.target.closest && e.target.closest('.wts [data-act^="upd-"]');
     if (!b) return;
     var act = b.dataset.act;
     if (act === 'upd-open') { API.call('open_releases', {}).catch(function (err) { console.error('open_releases failed', err); }); return; }
-    var on = act === 'upd-yes';
-    API.call('set_settings', { settings: { updateCheck: on } }).then(function (s) {
-      WT.settings = Object.assign({}, WT.settings, s || { updateCheck: on });
+    var on = act === 'upd-yes', s = WT.settings || {}, patch = {};
+    if (s.updateCheck == null) patch.updateCheck = on;
+    if (s.geoCheck == null) patch.geoCheck = on;
+    API.call('set_settings', { settings: patch }).then(function (r) {
+      WT.settings = Object.assign({}, WT.settings, r || patch);
       safe(renderStatus);
     }, function (err) { console.error('set_settings failed', err); });
   });
@@ -373,16 +376,23 @@
     var shown = L(n.ru, n.en);
     return '<span class="wts-item scr-note" role="status" title="' + esc(shown) + '" data-en="' + esc(n.en) + '">' + esc(shown) + '</span>';
   }
-  // A newer version is out (the daily check the user agreed to), or the question whether to check at all.
+  // A newer version is out (the daily check the user agreed to), or the one question whether the app may go to the
+  // network by itself: GitHub for new versions, db-ip.com for a newer places database of the map. Only what is not
+  // answered yet is asked: someone who answered about versions before 0.4.1, or set one of them in the settings,
+  // is asked about the other one alone. A narrow window cuts the question; it is whole in the hint.
   function updHtml() {
     var s = WT.settings || {};
     var btn = function (act, ru, en) { return '<button type="button" class="wts-link" data-act="' + act + '">' + T(ru, en) + '</button>'; };
     if (WT.update) return '<span class="wts-item scr-upd">' + T('Вышла версия ' + WT.update, 'Version ' + WT.update + ' is out') + ' ' + btn('upd-open', 'Открыть', 'Open') + '</span>';
-    if (s.updateCheck == null) {
-      return '<span class="wts-item scr-upd">' + T('Сообщать о новых версиях? Раз в день программа спросит GitHub.', 'Tell you about new versions? Once a day the app asks GitHub.') +
-        ' ' + btn('upd-yes', 'Да', 'Yes') + ' ' + btn('upd-no', 'Нет', 'No') + '</span>';
-    }
-    return '';
+    var upd = s.updateCheck == null, geo = s.geoCheck == null, q;
+    if (!upd && !geo) return '';
+    if (upd && geo) q = ['Сообщать о новых версиях и проверять новую базу мест? Не чаще раза в день программа спросит GitHub и db-ip.com.',
+      'Tell you about new versions and check for a new places database? At most once a day the app asks GitHub and db-ip.com.'];
+    else if (upd) q = ['Сообщать о новых версиях? Раз в день программа спросит GitHub.', 'Tell you about new versions? Once a day the app asks GitHub.'];
+    else q = ['Проверять новую базу мест для карты? Не чаще раза в день программа спросит db-ip.com.',
+      'Check for a new places database for the map? At most once a day the app asks db-ip.com.'];
+    return '<span class="wts-item scr-upd"><span class="scr-upd-q" title="' + esc(L(q[0], q[1])) + '" data-en="' + esc(q[1]) + '">' + esc(L(q[0], q[1])) + '</span>' +
+      btn('upd-yes', 'Да', 'Yes') + btn('upd-no', 'Нет', 'No') + '</span>';
   }
   function statusHtml() {
     var c = counts(), by = {}, order = [];
