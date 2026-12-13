@@ -1006,8 +1006,10 @@ mod tests {
             starts[before] - resumed
         );
 
+        // Counted after the stop: a round can start between the look above and the stop.
         run.handle.stop_and_join();
-        assert_eq!(run.rounds.lock().unwrap().len(), starts.len());
+        let started = run.seen.lock().unwrap().starts.len();
+        assert_eq!(run.rounds.lock().unwrap().len(), started);
     }
 
     #[test]
