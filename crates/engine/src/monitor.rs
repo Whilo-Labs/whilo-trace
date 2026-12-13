@@ -772,6 +772,11 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use std::thread::sleep;
 
+    // The tests run on real time. A CI machine can wake a sleeping thread tens of milliseconds
+    // late, close to 100 ms at times (the macOS runner of GitHub Actions in December 2026), so the
+    // checks leave room for that: wider bounds, a little more time, or counts compared with each
+    // other rather than with the clock.
+
     const HOST: &str = "10.0.0.9";
     const PATH: u8 = 4;
 
@@ -886,14 +891,15 @@ mod tests {
 
     /// Round starts keep the cadence of a 100 ms interval: in order, no long stall, about 100 ms apart on
     /// average. A late start is followed by an early one (the schedule catches up), so on a busy machine a
-    /// single gap can be well under the interval.
+    /// single gap can be well under the interval; a start an interval late or more moves the schedule on
+    /// and makes one gap longer. Rounds that waited for each other would be 200 ms apart or more on average.
     fn assert_cadence(gaps_ms: &[f64]) {
         assert!(!gaps_ms.is_empty());
         for g in gaps_ms {
-            assert!(*g > 0.0 && *g <= 250.0, "gap {g} ms");
+            assert!(*g > 0.0 && *g <= 400.0, "gap {g} ms");
         }
         let mean = gaps_ms.iter().sum::<f64>() / gaps_ms.len() as f64;
-        assert!((80.0..=125.0).contains(&mean), "mean gap {mean} ms");
+        assert!((80.0..=160.0).contains(&mean), "mean gap {mean} ms");
     }
 
     #[test]
@@ -911,19 +917,28 @@ mod tests {
         handle.stop_and_join();
         let seen = seen.lock().unwrap();
         let n = seen.starts.len();
-        assert!((10..=14).contains(&n), "{n} rounds in 1.25 s at 100 ms");
+        // 13 rounds, a few fewer when the planner wakes an interval late and the schedule moves on.
+        assert!((8..=14).contains(&n), "{n} rounds in 1.25 s at 100 ms");
         let gaps: Vec<f64> = seen
             .starts
             .windows(2)
             .map(|w| (w[1] - w[0]).as_secs_f64() * 1000.0)
             .collect();
         assert_cadence(&gaps);
+        // About four rounds in flight, one more while a round that woke late is still out.
         assert!(
-            (3..=5).contains(&seen.peak),
+            (3..=6).contains(&seen.peak),
             "{} rounds in flight",
             seen.peak
         );
-        assert!(seen.opened <= 5, "{} backends", seen.opened);
+        // A backend for each round in flight, and at most one more for a round whose end the
+        // planner has not heard yet.
+        assert!(
+            (seen.peak..=seen.peak + 1).contains(&seen.opened),
+            "{} backends for {} rounds in flight",
+            seen.opened,
+            seen.peak
+        );
         // Stopping still reports the rounds that were in flight.
         assert_eq!(rounds.lock().unwrap().len(), n);
         assert!(errors.lock().unwrap().is_empty());
@@ -942,7 +957,7 @@ mod tests {
                 20
             })
         });
-        sleep(ms(750));
+        sleep(ms(1000));
         run.handle.stop_and_join();
         let rounds = run.rounds.lock().unwrap();
         assert!(rounds.len() >= 6, "{} rounds", rounds.len());
@@ -977,7 +992,7 @@ mod tests {
 
         let resumed = Instant::now();
         run.handle.set_paused(false);
-        sleep(ms(450));
+        sleep(ms(600));
         let starts = run.starts();
         assert!(
             starts.len() >= before + 2,
@@ -1003,7 +1018,7 @@ mod tests {
         // The backend is open, so a missing permission would have been reported already.
         assert_eq!(run.seen.lock().unwrap().opened, 1);
         run.handle.set_paused(false);
-        sleep(ms(250));
+        sleep(ms(400));
         assert!(run.starts().len() >= 2);
         run.handle.stop_and_join();
     }
@@ -1016,37 +1031,41 @@ mod tests {
         run.handle.set_interval(ms(100));
         sleep(ms(500));
         let starts = run.starts();
-        // One new interval after the first round, not the old 400 ms. Margins allow for a busy machine,
-        // where a worker can pick up a round some tens of milliseconds late.
+        // One new interval after the first round, not the old 400 ms, and the rounds after it 100 ms
+        // apart: 6 rounds, 2 at the old interval. Margins allow for a busy machine, where a thread can
+        // wake 100 ms late or more.
         assert!(
-            starts[1] - starts[0] < ms(250),
+            starts[1] - starts[0] < ms(350),
             "{:?}",
             starts[1] - starts[0]
         );
-        assert!(starts.len() >= 5, "{} rounds", starts.len());
+        assert!(starts.len() >= 4, "{} rounds", starts.len());
 
         let changed = Instant::now();
         let n = starts.len();
         run.handle.set_interval(ms(600));
-        sleep(ms(400));
-        assert_eq!(
-            run.starts().len(),
-            n,
-            "started before the longer interval passed"
-        );
-        sleep(ms(350));
+        // The old interval would start about eight rounds in this time, the new one a single round,
+        // 600 ms after the one before.
+        sleep(ms(850));
         let starts = run.starts();
-        assert_eq!(starts.len(), n + 1);
+        assert_eq!(
+            starts.len(),
+            n + 1,
+            "{} rounds after the change",
+            starts.len() - n
+        );
         let gap = starts[n] - starts[n - 1];
-        assert!(gap >= ms(500) && gap <= ms(750), "gap {gap:?}");
+        assert!(gap >= ms(450) && gap <= ms(800), "gap {gap:?}");
         assert!(starts[n] > changed);
         run.handle.stop_and_join();
     }
 
     #[test]
     fn short_rounds_need_one_backend_and_stop_at_the_destination() {
-        let run = start(100, false, |_| ms(10));
-        sleep(ms(450));
+        // Rounds of 10 ms every 250 ms: a round that wakes 100 ms late is still back long before
+        // the next one.
+        let run = start(250, false, |_| ms(10));
+        sleep(ms(800));
         run.handle.stop_and_join();
         let seen = run.seen.lock().unwrap();
         assert_eq!((seen.opened, seen.peak), (1, 1));
@@ -1066,9 +1085,16 @@ mod tests {
     #[test]
     fn rounds_in_flight_are_capped() {
         // Rounds hang far past their timeout: ticks are skipped instead of opening more backends.
-        // The first round comes back at once and gives the route; the ten after it hang.
-        let run = start(100, false, |k| ms(if k == 0 { 5 } else { 1500 }));
-        sleep(ms(1300));
+        // The first round comes back at once and gives the route; the ten after it hang, long
+        // enough that none is back before the test is done looking, even on a machine that runs late.
+        let run = start(100, false, |k| ms(if k == 0 { 5 } else { 3000 }));
+        let t0 = Instant::now();
+        while run.starts().len() < 11 {
+            assert!(t0.elapsed() < ms(2500), "{} rounds", run.starts().len());
+            sleep(ms(20));
+        }
+        // The ticks after the eleventh round find every backend busy.
+        sleep(ms(300));
         {
             let seen = run.seen.lock().unwrap();
             assert_eq!(seen.opened, 10);
@@ -1082,11 +1108,16 @@ mod tests {
     #[test]
     fn interval_is_never_below_the_floor() {
         let run = start(100, false, |_| ms(5));
+        let t0 = Instant::now();
         run.handle.set_interval(Duration::ZERO);
-        sleep(ms(300));
+        sleep(ms(500));
         run.handle.stop_and_join();
+        let took = t0.elapsed();
         let n = run.seen.lock().unwrap().starts.len();
-        assert!((3..=8).contains(&n), "{n} rounds in 300 ms");
+        // A round every 50 ms at most, after the one that went before the change. A machine that
+        // wakes the planner late sends fewer, never more.
+        let most = took.as_millis() as usize / 50 + 2;
+        assert!((3..=most).contains(&n), "{n} rounds in {took:?}");
     }
 
     #[test]
@@ -1317,14 +1348,15 @@ mod tests {
     #[test]
     fn full_rounds_go_only_while_the_destination_does_not_answer() {
         // It answers for the first 15 rounds, then nothing on the way does.
-        let run = on_route(ms(300), |k| (if k < 15 { Some(4) } else { None }, None));
+        let run = on_route(ms(500), |k| (if k < 15 { Some(4) } else { None }, None));
         wait_rounds(&run, |r| r.len() >= 40);
         run.handle.stop();
         let ttls = run.max_ttls.lock().unwrap();
         // Round 0 knows nothing. While it answers, rounds stop at the destination.
         assert_eq!(ttls[0], 12);
         assert!(ttls[2..10].iter().all(|&t| t == 4), "{ttls:?}");
-        // After that about every third round is a full one, at 100 ms apart and every 300 ms.
+        // After that about every fifth round is a full one, at 100 ms apart and every 500 ms; a
+        // machine that wakes the planner late sends fewer rounds in between.
         let full = ttls[20..].iter().filter(|&&t| t == 12).count();
         let rest = ttls.len() - 20;
         assert!(full >= 2 && full * 2 <= rest, "{full} of {rest}: {ttls:?}");
@@ -1372,15 +1404,19 @@ mod tests {
     #[test]
     fn a_destination_that_never_answers_gets_short_rounds_and_a_full_one_now_and_then() {
         // Nothing on the way answers at all: after the first full round, rounds go two TTLs deep,
-        // and a full round looks again every 300 ms.
-        let run = on_route(ms(300), |_| (None, None));
+        // and a full round looks again every 500 ms.
+        let run = on_route(ms(500), |_| (None, None));
         wait_rounds(&run, |r| r.len() >= 12);
         run.handle.stop();
         let ttls = run.max_ttls.lock().unwrap();
         assert_eq!(ttls[0], 12, "{ttls:?}");
+        assert!(
+            ttls.iter().all(|&t| t == 12 || t == SILENT_PAST),
+            "{ttls:?}"
+        );
+        // About one full round in five; more when the planner wakes late and sends fewer rounds.
         let short = ttls.iter().filter(|&&t| t == SILENT_PAST).count();
-        let full = ttls.iter().filter(|&&t| t == 12).count();
-        assert!(short >= 8, "{ttls:?}");
+        let full = ttls.len() - short;
         assert!(full >= 2 && full < short, "{ttls:?}");
     }
 
@@ -1415,16 +1451,17 @@ mod tests {
             }
         })
         .unwrap();
-        sleep(ms(1000));
+        sleep(ms(2000));
         handle.stop_and_join();
-        // About 20 probes in a second (10 held at the start, 10 more over it): 4 or 5 rounds.
+        // About 30 probes in two seconds (10 held at the start, 20 more over them): 7 rounds.
         let n = *rounds.lock().unwrap();
-        assert!((3..=7).contains(&n), "{n} rounds");
-        // Most ticks find the share empty: about 16 of the 20 in a second. A slow machine wakes the
-        // planner less often and skips fewer (9 on the macOS runner of GitHub Actions in December
-        // 2026), but it never sends more: the share fills with the time that passed, not per tick.
+        assert!((4..=8).contains(&n), "{n} rounds");
+        // Most ticks find the share empty: about 33 of the 40 in two seconds. A machine that wakes
+        // the planner late ticks less often and skips fewer (9 in one second on the macOS runner of
+        // GitHub Actions in December 2026), but it never sends more: the share fills with the time
+        // that passed, not per tick.
         let skipped = budget.skipped_recently();
-        assert!(skipped >= 5, "{skipped}");
+        assert!(skipped as usize >= n, "{skipped} skipped, {n} sent");
         let ttls = seen.lock().unwrap().max_ttls.clone();
         assert_eq!(ttls[0], 8);
         assert!(ttls[1..].iter().all(|&t| t == PATH), "{ttls:?}");
