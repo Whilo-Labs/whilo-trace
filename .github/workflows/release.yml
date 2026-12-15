@@ -40,6 +40,8 @@ jobs:
   # them (SignPath does not look inside NSIS installers). A tag uses the release-signing policy,
   # which waits for a manual approval in SignPath; a run by hand uses test-signing (a self-signed
   # test certificate) and makes no release. The NSIS plugin DLLs and the uninstaller stay unsigned.
+  # The action stays on v2: v3 goes through a connector that needs the SignPath GitHub App, which asks
+  # for write access to the administration of the repository and the organization.
   windows:
     needs: geo
     runs-on: windows-latest
@@ -88,7 +90,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
       - name: Sign the programs
-        uses: signpath/github-action-submit-signing-request@v3
+        uses: signpath/github-action-submit-signing-request@v2
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
@@ -125,7 +127,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
       - name: Sign the installer
-        uses: signpath/github-action-submit-signing-request@v3
+        uses: signpath/github-action-submit-signing-request@v2
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
