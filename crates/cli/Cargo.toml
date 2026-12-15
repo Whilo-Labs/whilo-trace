@@ -15,3 +15,6 @@ path = "src/main.rs"
 whilo-trace-engine.workspace = true
 whilo-trace-store.workspace = true
 clap.workspace = true
+
+[target.'cfg(windows)'.build-dependencies]
+tauri-winres.workspace = true

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SignPath artifact configuration "installer", the second signing request of a Windows release
+     (.github/workflows/release.yml): the NSIS installer, built from the programs signed by the
+     first request. SignPath does not look inside NSIS installers. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="whilo-trace-*-windows-x64-setup.exe" product-name="Whilo Trace" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

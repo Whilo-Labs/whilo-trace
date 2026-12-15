@@ -5026,6 +5026,7 @@ name = "whilo-trace-cli"
 version = "0.4.1"
 dependencies = [
  "clap",
+ "tauri-winres",
  "whilo-trace-engine",
  "whilo-trace-store",
 ]

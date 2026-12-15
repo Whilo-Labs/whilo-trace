@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SignPath artifact configuration "programs", the first signing request of a Windows release
+     (.github/workflows/release.yml): the app and the command line, before the installer is built
+     from them. The zip is the artifact the workflow uploads. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file-set product-name="Whilo Trace" product-version="${version}">
+      <include path="whilo-trace.exe" />
+      <include path="whilo-trace-cli.exe" />
+      <for-each>
+        <authenticode-sign />
+      </for-each>
+    </pe-file-set>
+  </zip-file>
+</artifact-configuration>

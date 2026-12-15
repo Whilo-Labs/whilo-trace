@@ -2,7 +2,8 @@ name: Release
 
 # A tag v* builds the app for Windows, Linux and macOS and makes a draft release with the files and
 # .github/release-notes.md; publishing the draft is a manual step. Run it by hand (Actions, Release,
-# Run workflow) to build the files without a release: they stay on the run as artifacts.
+# Run workflow) to build the files without a release: they stay on the run as artifacts, the Windows
+# files signed with the SignPath test certificate.
 # The places database of the route map is downloaded once, by the geo job, so that all three systems
 # bundle the same month; app/tauri.geo.conf.json adds it to the app. Other builds go without it.
 on:
@@ -34,9 +35,20 @@ jobs:
           path: .target/geo/
           if-no-files-found: error
 
+  # Windows files are signed by SignPath (https://signpath.org) in two requests, see the artifact
+  # configurations in .signpath/: first the app and the command line, then the installer built from
+  # them (SignPath does not look inside NSIS installers). A tag uses the release-signing policy,
+  # which waits for a manual approval in SignPath; a run by hand uses test-signing (a self-signed
+  # test certificate) and makes no release. The NSIS plugin DLLs and the uninstaller stay unsigned.
   windows:
     needs: geo
     runs-on: windows-latest
+    permissions:
+      contents: read
+      # The SignPath action fetches the unsigned artifacts of this run.
+      actions: read
+    env:
+      SIGNING_POLICY: ${{ startsWith(github.ref, 'refs/tags/v') && 'release-signing' || 'test-signing' }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -48,32 +60,123 @@ jobs:
         with:
           name: geo
           path: .target/geo
-      - name: Desktop app and installer
+      - name: Version
+        id: version
+        shell: pwsh
+        run: |
+          $v = (Get-Content app/tauri.conf.json -Raw | ConvertFrom-Json).version
+          "version=$v" >> $env:GITHUB_OUTPUT
+      - name: Desktop app
         working-directory: app
-        run: npx --yes @tauri-apps/cli@2 build --bundles nsis --config tauri.geo.conf.json
+        run: npx --yes @tauri-apps/cli@2 build --no-bundle --config tauri.geo.conf.json
       - name: Command line
         # The C runtime linked in statically, so the exe needs no Visual C++ Redistributable
         # (VCRUNTIME140.dll). The desktop app gets the same from Tauri, which links the VC runtime statically.
         env:
           RUSTFLAGS: -C target-feature=+crt-static
         run: cargo build --release -p whilo-trace-cli
+      - name: Unsigned programs
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force unsigned/programs | Out-Null
+          Copy-Item .target/release/whilo-trace.exe, .target/release/whilo-trace-cli.exe unsigned/programs
+      - uses: actions/upload-artifact@v4
+        id: unsigned-programs
+        with:
+          name: windows-programs-unsigned
+          path: unsigned/programs/*
+          if-no-files-found: error
+          retention-days: 1
+      - name: Sign the programs
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: whilo-trace
+          signing-policy-slug: ${{ env.SIGNING_POLICY }}
+          artifact-configuration-slug: programs
+          github-artifact-id: ${{ steps.unsigned-programs.outputs.artifact-id }}
+          wait-for-completion: true
+          # A release waits for the approval in SignPath.
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: signed/programs
+          parameters: |
+            version: ${{ toJSON(steps.version.outputs.version) }}
+      - name: Signed programs into the build
+        shell: pwsh
+        run: Copy-Item signed/programs/whilo-trace.exe, signed/programs/whilo-trace-cli.exe .target/release -Force
+      - name: Installer
+        # From the signed exe: --no-binary-patching leaves it as it is (the mark of the package type
+        # it would write is for the updater plugin, which the app does not use).
+        working-directory: app
+        run: npx --yes @tauri-apps/cli@2 bundle --bundles nsis --no-binary-patching --config tauri.geo.conf.json
+      - name: Unsigned installer
+        shell: pwsh
+        run: |
+          $v = "${{ steps.version.outputs.version }}"
+          New-Item -ItemType Directory -Force unsigned/installer | Out-Null
+          $setup = Get-ChildItem .target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          Copy-Item $setup.FullName "unsigned/installer/whilo-trace-$v-windows-x64-setup.exe"
+      - uses: actions/upload-artifact@v4
+        id: unsigned-installer
+        with:
+          name: windows-installer-unsigned
+          path: unsigned/installer/*
+          if-no-files-found: error
+          retention-days: 1
+      - name: Sign the installer
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: whilo-trace
+          signing-policy-slug: ${{ env.SIGNING_POLICY }}
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.unsigned-installer.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: signed/installer
+          parameters: |
+            version: ${{ toJSON(steps.version.outputs.version) }}
       - name: Package
         shell: pwsh
         run: |
-          $v = (Get-Content app/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $v = "${{ steps.version.outputs.version }}"
           New-Item -ItemType Directory -Force dist | Out-Null
           $p = "dist/whilo-trace-$v-windows-x64-portable"
           New-Item -ItemType Directory -Force $p | Out-Null
-          Copy-Item .target/release/whilo-trace.exe, .target/release/whilo-trace-cli.exe, README.md, LICENSE-MIT, LICENSE-APACHE, THIRD-PARTY-NOTICES.txt $p
+          Copy-Item signed/programs/whilo-trace.exe, signed/programs/whilo-trace-cli.exe, README.md, LICENSE-MIT, LICENSE-APACHE, THIRD-PARTY-NOTICES.txt $p
           # The places database, where the build put it next to the exe: the portable app finds it there.
           Copy-Item -Recurse .target/release/geo "$p/geo"
           # The mark of a portable copy: history, settings and the window's data go into "data" next to it.
           Set-Content -Encoding utf8 "$p/portable.txt" "This copy of Whilo Trace keeps its history and settings in the data folder next to it. Delete this file to keep them in your user profile instead."
           Compress-Archive -Path "$p/*" -DestinationPath "$p.zip"
           Remove-Item -Recurse $p
-          $setup = Get-ChildItem .target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
-          Copy-Item $setup.FullName "dist/whilo-trace-$v-windows-x64-setup.exe"
+          Copy-Item "signed/installer/whilo-trace-$v-windows-x64-setup.exe" dist
           Get-ChildItem dist
+      - name: Signatures
+        # Every exe that ships, the app inside the installer too (7-Zip unpacks NSIS). The test
+        # certificate is not trusted on the runner, so a test run only needs a signature to be there.
+        shell: pwsh
+        run: |
+          $v = "${{ steps.version.outputs.version }}"
+          $check = "$env:RUNNER_TEMP/check"
+          Expand-Archive "dist/whilo-trace-$v-windows-x64-portable.zip" "$check/portable"
+          7z x -y "-o$check/setup" "dist/whilo-trace-$v-windows-x64-setup.exe" | Out-Null
+          $files = @(
+            Get-Item "dist/whilo-trace-$v-windows-x64-setup.exe"
+            Get-Item "$check/portable/whilo-trace.exe", "$check/portable/whilo-trace-cli.exe"
+            Get-ChildItem -Recurse "$check/setup" -Filter whilo-trace.exe
+          )
+          if ($files.Count -ne 4) { throw "expected 4 exe files, found $($files.Count)" }
+          $bad = 0
+          foreach ($f in $files) {
+            $s = Get-AuthenticodeSignature $f.FullName
+            "{0}: {1}, {2}" -f $f.FullName, $s.Status, $s.SignerCertificate.Subject
+            $ok = if ($env:SIGNING_POLICY -eq 'release-signing') { $s.Status -eq 'Valid' } else { $null -ne $s.SignerCertificate -and $s.Status -ne 'HashMismatch' }
+            if (-not $ok) { $bad++ }
+          }
+          if ($bad) { throw "$bad file(s) without a good signature" }
       - uses: actions/upload-artifact@v4
         with:
           name: windows
