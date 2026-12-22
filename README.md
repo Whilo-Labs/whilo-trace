@@ -7,7 +7,7 @@
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20macOS-555)
 
-> See where packets get lost on the way to the hosts you care about: per-hop loss and latency for several hosts at once, a timeline from 5 minutes to 24 hours, the route on a world map, local history and a report for your ISP.
+> See where packets get lost on the way to the hosts you care about: per-hop loss and latency for several hosts at once, live timelines, the route on a world map, 30 days of local history (or as long as you like) and a report for your ISP.
 
 [Download](#download) · [Features](#features) · [Screenshots](#screenshots) · [How it works](#how-it-works) · [Route map](#route-map) · [Build](#build-from-source) · [FAQ](#faq)
 
@@ -31,7 +31,7 @@
 | **Timelines** | A latency line over a background coloured by thresholds (100 and 200 ms by default), solid red columns for loss, amber marks for hops that answer only some probes, hatching for hops that ignore this probe type, a jitter strip and tooltips. Drag across a chart to get the numbers for that period. |
 | **Trace** | Findings in plain text, a hop table with neutral statuses, latency bands and where each hop is and whose network it is on, and the hop's timeline with the destination under it. The findings list route changes over the window, and say so when the loss of several targets starts at the same router. Compare the window with the same time a day or a week before, hop by hop. Pin any hop to the main screen. |
 | **Route map** | The path on a world map, with router places from the DB-IP Lite database that comes with the app: no online maps, and lookups stay on your computer. A speed-of-light check marks the places that the measured round trip rules out. Zoom and pan; a route with a long jump, as across an ocean, opens on its main part with a pointer to the rest. A packet runs along the route with the target's latest round; full screen; a picture for publishing that hides your addresses and your provider's first hops. |
-| **History** | Everything is kept locally in SQLite, 30 days by default. A strip of the last day, week or month with loss marks opens any moment of the past. |
+| **History** | Everything is kept locally in SQLite: 30 days by default, from 7 days to forever in the settings. A strip of the last day, week or month with loss marks opens any moment of the past, up to 24 hours on the screen at a time. |
 | **Report for your ISP** | Any period as HTML, PNG, CSV and JSON, with the time zone, the findings, the route changes and the places and networks of the hops, in the interface language. The CSV files are safe to open in a spreadsheet. |
 | **In the background** | Closing the window leaves the app in the notification area, still probing; it can start with the system. A notification comes when a target stops answering for a minute or the loss to it reaches 10% (5 to 20% in the settings), naming the hop where the loss starts, and again when it is over. |
 | **Interface** | English and Russian; light, dark or system theme; reorder targets by drag and drop, and the order is kept. Shortcuts: Ctrl+N for a new target, Ctrl+1 to Ctrl+6 for the window, Ctrl+, for the settings. |
